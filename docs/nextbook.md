@@ -45,6 +45,19 @@ count from now, so run it again after keeping one. It looks 10000 rerolls ahead 
 names the books that don't come by then. With `trade_rebalance` that's most of
 them, since each villager type only sells some.
 
+`/nextbook all better` also lists the books you have but could get cheaper, and
+which villager each one replaces:
+
+```
+/nextbook all better
+2 better max level books in 14 rerolls:
+3: Unbreaking 3/3 @ 24 (nobody nearby sells it)
+14: Mending 1/1 @ 12 (replaces the one @ 20 at 10, 64, -5)
+```
+
+It names the books that don't get any better, such as those already at their lowest
+cost.
+
 # Skipping to a book
 
 `skip` uses up the rerolls before a book, so that the next librarian to roll its
@@ -55,7 +68,8 @@ first trades sells it:
 Skipped 13 rerolls, next is Mending 1/1 @ 12
 ```
 
-- `/nextbook skip`: the next better book, as found by `/nextbook`
+- `/nextbook skip`, or `skip all better`: the next better book, as found by
+  `/nextbook`
 - `/nextbook skip all`: the next book on the list of `/nextbook all`
 - `/nextbook skip mending`: the next Mending, at any level and cost
 - `/nextbook skip mending better`: as found by `/nextbook mending better`

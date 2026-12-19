@@ -179,6 +179,58 @@ class NextBookGameTest {
   }
 
   @GameTest
+  fun findsAllBetterBooks(helper: GameTestHelper) {
+    val pos = helper.absoluteVec(Vec3.atCenterOf(SPAWN))
+    val upcoming =
+            TradePredictor.librarians(helper.level, pos, type(helper, VillagerType.PLAINS))!!
+                    .take(NextBookCommand.MAX_REROLLS_ALL)
+                    .flatMapIndexed { index, offers -> Books.of(offers).map { index + 1 to it } }
+                    .filter { (_, book) ->
+                      book.isMaxLevel && !book.enchantment.`is`(EnchantmentTags.CURSE)
+                    }
+                    .toList()
+    val first = upcoming.distinctBy { it.second.enchantment }
+
+    // One that gets cheaper later on, and one that's as cheap as it ever gets
+    val (dear, cheaper) =
+            first.firstNotNullOf { (_, book) ->
+              upcoming.firstOrNull { (_, other) ->
+                        other.enchantment == book.enchantment && other.cost < book.cost
+                      }
+                      ?.let { book to it }
+            }
+    val cheapest = first.last { it.second.enchantment != dear.enchantment }.second.copy(cost = 1)
+    val villagers = listOf(sell(helper, dear), sell(helper, cheapest))
+    val at = villagers.first().blockPosition().toShortString()
+
+    val expected =
+            (first.filter { (_, book) ->
+                      book.enchantment != dear.enchantment &&
+                              book.enchantment != cheapest.enchantment
+                    } + cheaper)
+                    .sortedBy { it.first }
+    val messages = mutableListOf<String>()
+    val result = run(helper, "nextbook all better", messages)
+    println("nextbook-test all better: $messages")
+    val lines =
+            listOf("${expected.size} better max level books in ${expected.last().first} rerolls:") +
+                    expected.map { (count, book) ->
+                      val note =
+                              if (book.enchantment != dear.enchantment) "nobody nearby sells it"
+                              else "replaces the one @ ${dear.cost} at $at"
+                      "$count: ${book.describe().string} ($note)"
+                    }
+    helper.assertValueEqual(messages.first().lines(), lines, "list")
+    val (start, names) = messages.last().split(": ")
+    helper.assertValueEqual(start, "None better in the next 10000 rerolls", "what's left")
+    val name = cheapest.enchantment.value().description().string
+    helper.assertTrue(name in names.split(", "), "$name got better: $names")
+    helper.assertValueEqual(result, 0, "result")
+    villagers.forEach { it.discard() }
+    helper.succeed()
+  }
+
+  @GameTest
   fun skipsToBooks(helper: GameTestHelper) {
     val plains = type(helper, VillagerType.PLAINS)
     val messages = mutableListOf<String>()
@@ -210,6 +262,7 @@ class NextBookGameTest {
     // With nobody selling books nearby, the next missing one is also the next better one
     check("nextbook", "nextbook skip all")
     check("nextbook", "nextbook skip")
+    check("nextbook", "nextbook skip all better")
     check("nextbook smite", "nextbook skip smite")
     check("nextbook smite better", "nextbook skip smite better")
 
