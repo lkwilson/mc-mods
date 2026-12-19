@@ -1,4 +1,7 @@
 accessWidener	v2	official
 
+# getOffers() rolls the trades if there are none yet, the field does not
+accessible	field	net/minecraft/world/entity/npc/villager/AbstractVillager	offers	Lnet/minecraft/world/item/trading/MerchantOffers;
+
 accessible	method	net/minecraft/world/entity/npc/villager/AbstractVillager	addOffersFromItemListings	(Lnet/minecraft/world/level/storage/loot/LootContext;Lnet/minecraft/world/item/trading/MerchantOffers;Lnet/minecraft/core/HolderSet;I)V
 accessible	method	net/minecraft/world/entity/npc/villager/AbstractVillager	addOffersFromItemListingsWithoutDuplicates	(Lnet/minecraft/world/level/storage/loot/LootContext;Lnet/minecraft/world/item/trading/MerchantOffers;Lnet/minecraft/core/HolderSet;I)V
