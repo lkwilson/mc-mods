@@ -1,6 +1,6 @@
 {
   "required": true,
-  "package": "lkwilson.nextbook.mixin",
+  "package": "lkwilson.mono.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "PackRepositoryMixin"

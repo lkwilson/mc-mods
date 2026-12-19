@@ -9,12 +9,4 @@ pluginManagement {
 	}
 }
 
-rootProject.name = 'mc-mods'
-
-// Every mods/<name>/ holding a mod is a project called <name>
-file('mods').listFiles().sort().each { dir ->
-	if (new File(dir, 'src/main/resources/fabric.mod.json').exists()) {
-		include dir.name
-		project(":${dir.name}").projectDir = dir
-	}
-}
+rootProject.name = 'mono'

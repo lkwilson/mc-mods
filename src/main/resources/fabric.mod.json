@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "id": "nextbook",
+  "id": "mono",
   "version": "${version}",
-  "name": "nextbook",
-  "description": "Adds /nextbook, which tells how many librarian rerolls away an enchanted book is. Only needed on the server; players can join without it.",
+  "name": "mono",
+  "description": "Lots of small, unrelated features for my own servers. Only needed on the server; players can join without it.",
   "authors": [
     "lkwilson"
   ],
@@ -16,12 +16,12 @@
   "entrypoints": {
     "main": [
       {
-        "value": "lkwilson.nextbook.NextBook",
+        "value": "lkwilson.mono.Mono",
         "adapter": "kotlin"
       }
     ]
   },
-  "accessWidener": "nextbook.accesswidener",
+  "accessWidener": "mono.accesswidener",
   "depends": {
     "fabricloader": ">=0.17.3",
     "minecraft": "~${minecraft}",

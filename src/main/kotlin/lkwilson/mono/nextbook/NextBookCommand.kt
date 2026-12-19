@@ -1,4 +1,4 @@
-package lkwilson.nextbook
+package lkwilson.mono.nextbook
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import net.fabricmc.fabric.api.permission.v1.PermissionPredicates
