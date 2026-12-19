@@ -1,6 +1,7 @@
 package lkwilson.mono.nextbook
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
+import com.mojang.brigadier.context.CommandContext
 import net.fabricmc.fabric.api.permission.v1.PermissionPredicates
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -24,6 +25,8 @@ import net.minecraft.world.phys.AABB
  * - `/nextbook all`: every max level book that nobody nearby sells, and when the last one comes
  * - `/nextbook <enchantment> better`: the same, for one enchantment
  * - `/nextbook <enchantment>`: the next such book, at any level and cost
+ * - `/nextbook skip ...`: uses up the rerolls before that book, so that the next librarian sells it.
+ *   With `all`, it's the next max level book that nobody nearby sells, at any cost.
  */
 object NextBookCommand {
   /** Far more than it takes to see every book, so one not found by then probably isn't sold. */
@@ -41,46 +44,61 @@ object NextBookCommand {
   fun create(): LiteralArgumentBuilder<CommandSourceStack> =
           Commands.literal("nextbook")
                   .requires(PermissionPredicates.require(PERMISSION, PermissionLevel.GAMEMASTERS))
-                  .executes { findBetter(it.source, null) }
                   .then(Commands.literal("all").executes { findAll(it.source) })
+                  .searches(skip = false)
+                  .then(
+                          Commands.literal("skip")
+                                  .then(
+                                          Commands.literal("all").executes {
+                                            findMissing(it.source, skip = true)
+                                          }
+                                  )
+                                  .searches(skip = true)
+                  )
+
+  /** Adds the searches for a single book, which go on to [skip] to it or only tell about it. */
+  private fun LiteralArgumentBuilder<CommandSourceStack>.searches(skip: Boolean) =
+          executes { findBetter(it.source, null, skip) }
                   .then(
                           Commands.argument(
                                           "enchantment",
                                           ResourceArgument.resource(Registries.ENCHANTMENT)
                                   )
-                                  .executes {
-                                    findAny(
-                                            it.source,
-                                            ResourceArgument.getEnchantment(it, "enchantment")
-                                    )
-                                  }
+                                  .executes { findAny(it.source, enchantment(it), skip) }
                                   .then(
                                           Commands.literal("better").executes {
-                                            findBetter(
-                                                    it.source,
-                                                    ResourceArgument.getEnchantment(
-                                                            it,
-                                                            "enchantment"
-                                                    )
-                                            )
+                                            findBetter(it.source, enchantment(it), skip)
                                           }
                                   )
                   )
 
-  private fun findAny(source: CommandSourceStack, enchantment: Holder<Enchantment>): Int =
+  private fun enchantment(context: CommandContext<CommandSourceStack>): Holder<Enchantment> =
+          ResourceArgument.getEnchantment(context, "enchantment")
+
+  private fun findAny(
+          source: CommandSourceStack,
+          enchantment: Holder<Enchantment>,
+          skip: Boolean
+  ): Int =
           find(
                   source,
+                  skip,
                   Component.literal("No ").append(enchantment.value().description()),
                   { it.enchantment == enchantment },
                   { Component.empty() }
           )
 
   /** Looks at every enchantment except curses if [enchantment] is null. */
-  private fun findBetter(source: CommandSourceStack, enchantment: Holder<Enchantment>?): Int {
+  private fun findBetter(
+          source: CommandSourceStack,
+          enchantment: Holder<Enchantment>?,
+          skip: Boolean
+  ): Int {
     val owned = Books.nearby(source.level, source.position, OWNED_RANGE)
     val name = enchantment?.value()?.description() ?: Component.literal("book")
     return find(
             source,
+            skip,
             Component.literal("No better ").append(name),
             { book ->
               val wanted =
@@ -96,6 +114,22 @@ object NextBookCommand {
                       else " (replaces the one @ ${current.book.cost} at ${current.pos.toShortString()})"
               )
             }
+    )
+  }
+
+  /** The first book that [findAll] would list. */
+  private fun findMissing(source: CommandSourceStack, skip: Boolean): Int {
+    val owned = Books.nearby(source.level, source.position, OWNED_RANGE)
+    return find(
+            source,
+            skip,
+            Component.literal("No missing book"),
+            {
+              it.isMaxLevel &&
+                      !it.enchantment.`is`(EnchantmentTags.CURSE) &&
+                      it.enchantment !in owned
+            },
+            { Component.literal(" (nobody nearby sells it)") }
     )
   }
 
@@ -150,23 +184,35 @@ object NextBookCommand {
   }
 
   /**
-   * Tells when the first [wanted] book comes, followed by its [note], or that there's [none]. The
-   * command's result is the number of rerolls, or 0 if there's no such book.
+   * Tells when the first [wanted] book comes, followed by its [note], or that there's [none]. With
+   * [skip], also uses up the rerolls before it. The command's result is the number of rerolls the
+   * book was away, or 0 if there's no such book.
    */
   private fun find(
           source: CommandSourceStack,
+          skip: Boolean,
           none: MutableComponent,
           wanted: (Book) -> Boolean,
           note: (Book) -> Component
   ): Int {
-    val librarians = librarians(source) ?: return 0
+    val type = villagerType(source)
+    val librarians = librarians(source, type) ?: return 0
 
     librarians.take(MAX_REROLLS).forEachIndexed { index, offers ->
       val book = Books.of(offers).firstOrNull(wanted) ?: return@forEachIndexed
       val rerolls = index + 1
-      val unit = if (rerolls == 1) "reroll" else "rerolls"
+      if (skip) {
+        TradePredictor.skip(source.level, source.position, type, index)
+        val message =
+                Component.literal("Skipped $index ${unit(index)}, next is ")
+                        .append(book.describe())
+                        .append(note(book))
+        // Told to other operators too, since it changes every player's rerolls
+        source.sendSuccess({ message }, true)
+        return rerolls
+      }
       source.sendSuccess(
-              { book.describe().append(", in $rerolls $unit").append(note(book)) },
+              { book.describe().append(", in $rerolls ${unit(rerolls)}").append(note(book)) },
               false
       )
       return rerolls
@@ -176,10 +222,14 @@ object NextBookCommand {
     return 0
   }
 
+  private fun unit(rerolls: Int) = if (rerolls == 1) "reroll" else "rerolls"
+
   /** The librarians to come, or null after telling that they can't be predicted. */
-  private fun librarians(source: CommandSourceStack): Sequence<MerchantOffers>? {
-    val librarians =
-            TradePredictor.librarians(source.level, source.position, villagerType(source))
+  private fun librarians(
+          source: CommandSourceStack,
+          type: Holder<VillagerType> = villagerType(source)
+  ): Sequence<MerchantOffers>? {
+    val librarians = TradePredictor.librarians(source.level, source.position, type)
     if (librarians == null) {
       source.sendFailure(Component.literal("A datapack makes librarian trades unpredictable"))
     }
