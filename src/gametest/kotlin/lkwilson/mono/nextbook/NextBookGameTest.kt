@@ -9,11 +9,16 @@ import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.permissions.LevelBasedPermissionSet
+import net.minecraft.tags.EnchantmentTags
 import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.entity.npc.villager.Villager
 import net.minecraft.world.entity.npc.villager.VillagerProfession
 import net.minecraft.world.entity.npc.villager.VillagerType
+import net.minecraft.world.item.Items
 import net.minecraft.world.item.enchantment.EnchantmentHelper
+import net.minecraft.world.item.enchantment.EnchantmentInstance
 import net.minecraft.world.item.enchantment.Enchantments
+import net.minecraft.world.item.trading.ItemCost
 import net.minecraft.world.item.trading.MerchantOffer
 import net.minecraft.world.item.trading.MerchantOffers
 import net.minecraft.world.phys.Vec3
@@ -59,6 +64,82 @@ class NextBookGameTest {
     helper.assertTrue(smites.dropLast(1).all { it == null }, "smite came early")
     helper.assertValueEqual(smiteLevel(smites.last()!!), level.toInt(), "smite level")
     helper.assertValueEqual(smites.last()!!.baseCostA.count, cost.toInt(), "smite cost")
+    helper.succeed()
+  }
+
+  @GameTest
+  fun findsBetterBooks(helper: GameTestHelper) {
+    val messages = mutableListOf<String>()
+    val rerolls = run(helper, "nextbook", messages)
+    println("nextbook-test better: $messages")
+    helper.assertTrue(messages.single().endsWith(" (nobody nearby sells it)"), "note: $messages")
+
+    // The first max level book, whatever it is
+    val plains = type(helper, VillagerType.PLAINS)
+    val pos = helper.absoluteVec(Vec3.atCenterOf(SPAWN))
+    val upcoming =
+            TradePredictor.librarians(helper.level, pos, plains)!!
+                    .take(NextBookCommand.MAX_REROLLS)
+                    .map { offers ->
+                      Books.of(offers).filter {
+                        it.isMaxLevel && !it.enchantment.`is`(EnchantmentTags.CURSE)
+                      }
+                    }
+                    .toList()
+    helper.assertValueEqual(rerolls, upcoming.indexOfFirst { it.isNotEmpty() } + 1, "rerolls")
+    val book = upcoming[rerolls - 1].first()
+    val id = book.enchantment.unwrapKey().get().identifier()
+
+    // Sold nearby for more, so it's still better
+    messages.clear()
+    val dearer = sell(helper, book.copy(cost = book.cost + 1))
+    val at = dearer.blockPosition().toShortString()
+    for (command in listOf("nextbook", "nextbook $id better")) {
+      helper.assertValueEqual(run(helper, command, messages), rerolls, "$command when dearer")
+    }
+    helper.assertTrue(
+            messages.all { it.endsWith(" (replaces the one @ ${book.cost + 1} at $at)") },
+            "notes: $messages"
+    )
+
+    // Sold nearby for the same, so only a cheaper one is better, even with the dearer one around
+    val same = sell(helper, book)
+    val cheaper =
+            upcoming.indexOfFirst { books ->
+              books.any { it.enchantment == book.enchantment && it.cost < book.cost }
+            } + 1
+    helper.assertValueEqual(run(helper, "nextbook $id better", messages), cheaper, "cheaper")
+    val other =
+            upcoming.indexOfFirst { books ->
+              books.any { it.enchantment != book.enchantment || it.cost < book.cost }
+            } + 1
+    helper.assertValueEqual(run(helper, "nextbook", messages), other, "other")
+    dearer.discard()
+    same.discard()
+
+    // A lower level doesn't count as having it
+    if (book.enchantment.value().maxLevel > 1) {
+      val lower = sell(helper, book.copy(level = 1, cost = 1))
+      helper.assertValueEqual(run(helper, "nextbook", messages), rerolls, "with a lower level")
+      lower.discard()
+    }
+    helper.succeed()
+  }
+
+  @GameTest
+  fun doesNotRollNearbyVillagers(helper: GameTestHelper) {
+    val plains = type(helper, VillagerType.PLAINS)
+    val villager = helper.spawn(EntityTypes.VILLAGER, SPAWN)
+    villager.villagerData =
+            villager.villagerData
+                    .withType(plains)
+                    .withProfession(helper.level.registryAccess(), VillagerProfession.LIBRARIAN)
+    val before = predict(helper, plains)
+    run(helper, "nextbook", mutableListOf())
+    val offers: MerchantOffers? = villager.offers
+    helper.assertTrue(offers == null, "the command rolled a villager's trades")
+    helper.assertValueEqual(predict(helper, plains), before, "prediction after the command")
+    villager.discard()
     helper.succeed()
   }
 
@@ -119,6 +200,17 @@ class NextBookGameTest {
     return result
   }
 
+  /** Adds a villager that sells [book]. */
+  private fun sell(helper: GameTestHelper, book: Book): Villager {
+    val villager = helper.spawn(EntityTypes.VILLAGER, SPAWN)
+    val item = EnchantmentHelper.createBook(EnchantmentInstance(book.enchantment, book.level))
+    villager.offers =
+            MerchantOffers().apply {
+              add(MerchantOffer(ItemCost(Items.EMERALD, book.cost), item, 12, 1, 0.2f))
+            }
+    return villager
+  }
+
   private fun type(helper: GameTestHelper, key: ResourceKey<VillagerType>): Holder<VillagerType> =
           helper.level.registryAccess().lookupOrThrow(Registries.VILLAGER_TYPE).getOrThrow(key)
 
@@ -139,7 +231,7 @@ class NextBookGameTest {
     val registries = helper.level.registryAccess()
     villager.villagerData =
             villager.villagerData.withType(type).withProfession(registries, VillagerProfession.LIBRARIAN)
-    return villager.offers.also { villager.discard() }
+    return villager.getOffers().also { villager.discard() }
   }
 
   /** Everything about the trades that was rolled, in a form that can be compared. */

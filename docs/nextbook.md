@@ -11,6 +11,28 @@ That's the level, max level and emerald cost of the next Mending book, whatever
 its level. The 14th librarian to roll its first trades from now will sell it. It
 looks 1000 rerolls ahead and says so if there's no such book.
 
+# Finding a better book
+
+Without an enchantment, it finds the next book worth keeping a villager for: one
+at its max level that no villager nearby sells, or not as cheaply.
+
+```
+/nextbook
+Mending 1/1 @ 12, in 14 rerolls (replaces the one @ 20 at 10, 64, -5)
+
+/nextbook
+Unbreaking 3/3 @ 24, in 3 rerolls (nobody nearby sells it)
+```
+
+So reroll that many times, keep the new villager, and get rid of the one at those
+coordinates. `/nextbook mending better` does the same for one enchantment.
+
+It compares with every villager within 64 blocks of you, in loaded chunks, whose
+trades have been rolled. Costs are the emeralds before discounts and demand.
+Curses only count if you ask for one by name.
+
+# Permissions
+
 Only operators can use it, unless a permissions mod grants `nextbook:command`.
 
 # What counts as a reroll

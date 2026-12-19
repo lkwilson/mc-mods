@@ -4,7 +4,7 @@ mono, an experimental Minecraft mod with lots of small, unrelated features for m
 own servers. It's a Fabric mod for a single Minecraft version, 26.4, and only the
 server needs it.
 
-- [nextbook](docs/nextbook.md): tells how many librarian rerolls away a book is
+- [nextbook](docs/nextbook.md): tells how many librarian rerolls away a book is, or the next one worth keeping
 
 # Install
 
