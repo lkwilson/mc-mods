@@ -1,0 +1,4 @@
+accessWidener	v2	official
+
+accessible	method	net/minecraft/world/entity/npc/villager/AbstractVillager	addOffersFromItemListings	(Lnet/minecraft/world/level/storage/loot/LootContext;Lnet/minecraft/world/item/trading/MerchantOffers;Lnet/minecraft/core/HolderSet;I)V
+accessible	method	net/minecraft/world/entity/npc/villager/AbstractVillager	addOffersFromItemListingsWithoutDuplicates	(Lnet/minecraft/world/level/storage/loot/LootContext;Lnet/minecraft/world/item/trading/MerchantOffers;Lnet/minecraft/core/HolderSet;I)V

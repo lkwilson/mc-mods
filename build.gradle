@@ -1,0 +1,59 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}" apply false
+}
+
+// The whole build for every mod. A mod can add a build.gradle of its own for
+// anything extra, but doesn't need one.
+subprojects {
+	apply plugin: 'net.fabricmc.fabric-loom'
+	apply plugin: 'org.jetbrains.kotlin.jvm'
+
+	// The commit tells apart the jars that CI publishes under the same URL
+	version = "${mod_version}+${(System.getenv('GITHUB_SHA') ?: 'dev').take(7)}"
+	group = maven_group
+
+	dependencies {
+		minecraft "com.mojang:minecraft:${minecraft_version}"
+		implementation "net.fabricmc:fabric-loader:${loader_version}"
+		implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+		implementation "net.fabricmc:fabric-language-kotlin:${fabric_kotlin_version}"
+	}
+
+	def accessWidener = file("src/main/resources/${project.name}.accesswidener")
+	if (accessWidener.exists()) {
+		loom.accessWidenerPath = accessWidener
+	}
+
+	// Tests in src/gametest run on a real server as part of `build`
+	if (file('src/gametest').exists()) {
+		fabricApi.configureTests {
+			createSourceSet = true
+			modId = "${project.name}-test"
+			enableClientGameTests = false
+		}
+	}
+
+	java {
+		sourceCompatibility = JavaVersion.toVersion(java_version)
+		targetCompatibility = JavaVersion.toVersion(java_version)
+	}
+
+	kotlin.compilerOptions.jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.fromTarget(java_version)
+
+	processResources {
+		def props = [version: project.version, minecraft: minecraft_version, java: java_version]
+		inputs.properties props
+		filesMatching('fabric.mod.json') {
+			expand props
+		}
+	}
+
+	jar {
+		// No version, so that the download URL never changes
+		archiveFileName = "${project.name}.jar"
+		from(rootProject.file('LICENSE')) {
+			rename { "${it}_${project.name}" }
+		}
+	}
+}

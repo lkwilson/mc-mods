@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "nextbook-test",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "lkwilson.nextbook.NextBookGameTest"
+    ]
+  },
+  "mixins": [
+    "nextbook-test.mixins.json"
+  ],
+  "depends": {
+    "nextbook": "*"
+  }
+}
