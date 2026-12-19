@@ -15,6 +15,7 @@ import net.minecraft.world.entity.npc.villager.Villager
 import net.minecraft.world.entity.npc.villager.VillagerProfession
 import net.minecraft.world.entity.npc.villager.VillagerType
 import net.minecraft.world.item.Items
+import net.minecraft.world.item.enchantment.Enchantment
 import net.minecraft.world.item.enchantment.EnchantmentHelper
 import net.minecraft.world.item.enchantment.EnchantmentInstance
 import net.minecraft.world.item.enchantment.Enchantments
@@ -123,6 +124,57 @@ class NextBookGameTest {
       helper.assertValueEqual(run(helper, "nextbook", messages), rerolls, "with a lower level")
       lower.discard()
     }
+    helper.succeed()
+  }
+
+  @GameTest
+  fun findsAllMissingBooks(helper: GameTestHelper) {
+    val messages = mutableListOf<String>()
+    val start = System.nanoTime()
+    val rerolls = run(helper, "nextbook all", messages)
+    println("nextbook-test all: ${(System.nanoTime() - start) / 1_000_000} ms $messages")
+
+    // The first max level book of each enchantment
+    val pos = helper.absoluteVec(Vec3.atCenterOf(SPAWN))
+    val first = linkedMapOf<Holder<Enchantment>, Pair<Int, Book>>()
+    TradePredictor.librarians(helper.level, pos, type(helper, VillagerType.PLAINS))!!
+            .take(NextBookCommand.MAX_REROLLS_ALL)
+            .forEachIndexed { index, offers ->
+              for (book in Books.of(offers)) {
+                if (book.isMaxLevel && !book.enchantment.`is`(EnchantmentTags.CURSE)) {
+                  first.putIfAbsent(book.enchantment, index + 1 to book)
+                }
+              }
+            }
+    fun lines(books: Collection<Pair<Int, Book>>) =
+            listOf("${books.size} missing max level books in ${books.last().first} rerolls:") +
+                    books.map { (count, book) -> "$count: ${book.describe().string}" }
+    helper.assertValueEqual(messages.first().lines(), lines(first.values), "list")
+    // Plains villagers only sell some of the books with trade_rebalance
+    helper.assertValueEqual(messages.size, if (REBALANCE) 2 else 1, "number of messages")
+    helper.assertValueEqual(rerolls, if (REBALANCE) 0 else first.values.last().first, "result")
+
+    // Having the last one leaves the rest
+    val villagers = mutableListOf(sell(helper, first.values.last().second))
+    messages.clear()
+    run(helper, "nextbook all", messages)
+    helper.assertValueEqual(
+            messages.first().lines(),
+            lines(first.values.toList().dropLast(1)),
+            "list without the last one"
+    )
+
+    if (!REBALANCE) {
+      first.values.toList().dropLast(1).mapTo(villagers) { sell(helper, it.second) }
+      messages.clear()
+      helper.assertValueEqual(run(helper, "nextbook all", messages), 0, "result with every book")
+      helper.assertValueEqual(
+              messages.toList(),
+              listOf("Villagers nearby sell every book at its max level"),
+              "messages with every book"
+      )
+    }
+    villagers.forEach { it.discard() }
     helper.succeed()
   }
 

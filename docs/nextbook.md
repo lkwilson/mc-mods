@@ -27,9 +27,29 @@ Unbreaking 3/3 @ 24, in 3 rerolls (nobody nearby sells it)
 So reroll that many times, keep the new villager, and get rid of the one at those
 coordinates. `/nextbook mending better` does the same for one enchantment.
 
-It compares with every villager within 64 blocks of you, in loaded chunks, whose
-trades have been rolled. Costs are the emeralds before discounts and demand.
-Curses only count if you ask for one by name.
+# Getting every book
+
+`/nextbook all` tells how many rerolls it takes to see every max level book that
+no villager nearby sells yet, and which rerolls to keep:
+
+```
+/nextbook all
+3 missing max level books in 412 rerolls:
+3: Unbreaking 3/3 @ 24
+14: Mending 1/1 @ 12
+412: Sharpness 5/5 @ 48
+```
+
+It lists the first of each, not the cheapest, and leaves out curses. The numbers
+count from now, so run it again after keeping one. It looks 10000 rerolls ahead and
+names the books that don't come by then. With `trade_rebalance` that's most of
+them, since each villager type only sells some.
+
+# What counts as nearby
+
+`/nextbook`, `better` and `all` compare with every villager within 64 blocks of
+you, in loaded chunks, whose trades have been rolled. Costs are the emeralds
+before discounts and demand. Curses only count if you ask for one by name.
 
 # Permissions
 
