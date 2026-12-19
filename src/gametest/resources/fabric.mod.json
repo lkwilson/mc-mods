@@ -5,6 +5,7 @@
   "environment": "*",
   "entrypoints": {
     "fabric-gametest": [
+      "lkwilson.mono.irontrades.IronTradesGameTest",
       "lkwilson.mono.nextbook.NextBookGameTest"
     ]
   },
