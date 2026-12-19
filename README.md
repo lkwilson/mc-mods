@@ -4,6 +4,7 @@ mono, an experimental Minecraft mod with lots of small, unrelated features for m
 own servers. It's a Fabric mod for a single Minecraft version, 26.4, and only the
 server needs it.
 
+- [irontrades](docs/irontrades.md): goes on to the next villager when one has bought all the iron it wants (off by default)
 - [nextbook](docs/nextbook.md): tells how many librarian rerolls away a book is, or the next one worth keeping
 
 # Install
