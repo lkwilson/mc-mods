@@ -1,0 +1,63 @@
+# Builds and tests every mod. Pushes to main then replace the jars on the
+# "latest" release, so each mod's download URL stays the same.
+
+name: build
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# One run at a time, so that an older commit can't replace a newer one's jars
+concurrency: build-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v4
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+      - name: setup jdk
+        uses: actions/setup-java@v4
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: build and test
+        run: ./gradlew build
+      - name: collect jars
+        run: mkdir dist && cp mods/*/build/libs/*.jar dist/
+      - name: upload jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: jars
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: download jars
+        uses: actions/download-artifact@v4
+        with:
+          name: jars
+          path: dist
+      - name: replace the jars on the latest release
+        run: |
+          if gh release view latest > /dev/null; then
+            gh release upload latest dist/*.jar --clobber
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh release create latest dist/*.jar --target "$GITHUB_SHA" \
+              --title 'Latest builds' --notes 'Rebuilt on every push to main.'
+          fi

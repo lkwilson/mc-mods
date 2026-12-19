@@ -1,0 +1,20 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'mc-mods'
+
+// Every mods/<name>/ holding a mod is a project called <name>
+file('mods').listFiles().sort().each { dir ->
+	if (new File(dir, 'src/main/resources/fabric.mod.json').exists()) {
+		include dir.name
+		project(":${dir.name}").projectDir = dir
+	}
+}

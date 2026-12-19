@@ -1,0 +1,159 @@
+package lkwilson.nextbook
+
+import net.fabricmc.fabric.api.gametest.v1.GameTest
+import net.minecraft.commands.CommandSource
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Holder
+import net.minecraft.core.registries.Registries
+import net.minecraft.gametest.framework.GameTestHelper
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceKey
+import net.minecraft.server.permissions.LevelBasedPermissionSet
+import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.entity.npc.villager.VillagerProfession
+import net.minecraft.world.entity.npc.villager.VillagerType
+import net.minecraft.world.item.enchantment.EnchantmentHelper
+import net.minecraft.world.item.enchantment.Enchantments
+import net.minecraft.world.item.trading.MerchantOffer
+import net.minecraft.world.item.trading.MerchantOffers
+import net.minecraft.world.phys.Vec3
+
+/** Each test does everything in one tick, so no other test can roll trades in the middle of it. */
+class NextBookGameTest {
+  @GameTest
+  fun usesTheExpectedTrades(helper: GameTestHelper) {
+    val packs = helper.level.server.packRepository.selectedIds
+    helper.assertValueEqual("trade_rebalance" in packs, REBALANCE, "trade_rebalance is on")
+    helper.succeed()
+  }
+
+  @GameTest
+  fun predictsTheNextLibrarians(helper: GameTestHelper) {
+    val types = helper.level.registryAccess().lookupOrThrow(Registries.VILLAGER_TYPE).listElements()
+    for (type in types.toList()) {
+      val predicted = predict(helper, type)
+      helper.assertValueEqual(predict(helper, type), predicted, "second prediction for $type")
+      val actual = List(predicted.size) { describe(createLibrarian(helper, type)) }
+      println("nextbook-test ${type.key().identifier()}: $actual")
+      helper.assertValueEqual(actual, predicted, "trades of $type")
+      helper.assertTrue(actual.toSet().size > 1, "every librarian of $type was the same")
+    }
+    helper.succeed()
+  }
+
+  @GameTest
+  fun commandCountsRerolls(helper: GameTestHelper) {
+    // Sold by plains villagers at the first level with and without trade_rebalance
+    val messages = mutableListOf<String>()
+    val rerolls = run(helper, "nextbook smite", messages)
+    println("nextbook-test command: $messages")
+    val (level, cost, count) =
+            Regex("""Smite (\d)/5 @ (\d+), in (\d+) rerolls?""")
+                    .matchEntire(messages.single())!!
+                    .destructured
+    helper.assertValueEqual(rerolls, count.toInt(), "command result")
+
+    val plains = type(helper, VillagerType.PLAINS)
+    val librarians = List(rerolls) { createLibrarian(helper, plains) }
+    val smites = librarians.map { offers -> offers.firstOrNull { smiteLevel(it) > 0 } }
+    helper.assertTrue(smites.dropLast(1).all { it == null }, "smite came early")
+    helper.assertValueEqual(smiteLevel(smites.last()!!), level.toInt(), "smite level")
+    helper.assertValueEqual(smites.last()!!.baseCostA.count, cost.toInt(), "smite cost")
+    helper.succeed()
+  }
+
+  @GameTest
+  fun commandGivesUp(helper: GameTestHelper) {
+    val messages = mutableListOf<String>()
+    // Never sold by villagers
+    helper.assertValueEqual(run(helper, "nextbook swift_sneak", messages), 0, "command result")
+    helper.assertValueEqual(
+            messages.toList(),
+            listOf("No Swift Sneak in the next 1000 rerolls"),
+            "messages"
+    )
+    helper.succeed()
+  }
+
+  @GameTest
+  fun commandIsForOperators(helper: GameTestHelper) {
+    fun allowed(permissions: LevelBasedPermissionSet): Boolean {
+      val messages = mutableListOf<String>()
+      run(helper, "nextbook swift_sneak", messages, permissions)
+      return messages.first().startsWith("No Swift Sneak")
+    }
+    helper.assertTrue(!allowed(LevelBasedPermissionSet.ALL), "everyone can use it")
+    helper.assertTrue(!allowed(LevelBasedPermissionSet.MODERATOR), "moderators can use it")
+    helper.assertTrue(allowed(LevelBasedPermissionSet.GAMEMASTER), "operators can't use it")
+    helper.succeed()
+  }
+
+  /** Runs a command beside a plains villager, adds its output to [messages] and returns its result. */
+  private fun run(
+          helper: GameTestHelper,
+          command: String,
+          messages: MutableList<String>,
+          permissions: LevelBasedPermissionSet = LevelBasedPermissionSet.GAMEMASTER
+  ): Int {
+    val output =
+            object : CommandSource {
+              override fun sendSystemMessage(message: Component) {
+                messages += message.string
+              }
+              override fun acceptsSuccess() = true
+              override fun acceptsFailure() = true
+              override fun shouldInformAdmins() = false
+            }
+    val server = helper.level.server
+    val villager = helper.spawn(EntityTypes.VILLAGER, SPAWN)
+    villager.villagerData = villager.villagerData.withType(type(helper, VillagerType.PLAINS))
+    var result = 0
+    val source =
+            server.createCommandSourceStack(helper.level)
+                    .withSource(output)
+                    .withPosition(villager.position())
+                    .withPermission(permissions)
+                    .withCallback { _, value -> result = value }
+    server.commands.performPrefixedCommand(source, command)
+    villager.discard()
+    return result
+  }
+
+  private fun type(helper: GameTestHelper, key: ResourceKey<VillagerType>): Holder<VillagerType> =
+          helper.level.registryAccess().lookupOrThrow(Registries.VILLAGER_TYPE).getOrThrow(key)
+
+  private fun smiteLevel(offer: MerchantOffer): Int =
+          EnchantmentHelper.getEnchantmentsForCrafting(offer.result)
+                  .entrySet()
+                  .firstOrNull { it.key.`is`(Enchantments.SMITE) }
+                  ?.intValue ?: 0
+
+  private fun predict(helper: GameTestHelper, type: Holder<VillagerType>): List<String> {
+    val pos = helper.absoluteVec(Vec3.atCenterOf(SPAWN))
+    return TradePredictor.librarians(helper.level, pos, type)!!.take(20).map(::describe).toList()
+  }
+
+  /** Makes a librarian and opens its trades, like a player would. */
+  private fun createLibrarian(helper: GameTestHelper, type: Holder<VillagerType>): MerchantOffers {
+    val villager = helper.spawn(EntityTypes.VILLAGER, SPAWN)
+    val registries = helper.level.registryAccess()
+    villager.villagerData =
+            villager.villagerData.withType(type).withProfession(registries, VillagerProfession.LIBRARIAN)
+    return villager.offers.also { villager.discard() }
+  }
+
+  /** Everything about the trades that was rolled, in a form that can be compared. */
+  private fun describe(offers: MerchantOffers): String =
+          offers.joinToString { offer ->
+            val enchantments =
+                    EnchantmentHelper.getEnchantmentsForCrafting(offer.result).entrySet().map {
+                      "${it.key.unwrapKey().get().identifier().path} ${it.intValue}"
+                    }
+            "${offer.baseCostA} + ${offer.costB} -> ${offer.result} $enchantments x${offer.maxUses}"
+          }
+
+  private companion object {
+    val REBALANCE = java.lang.Boolean.getBoolean("nextbook.test.rebalance")
+    val SPAWN = BlockPos(2, 1, 2)
+  }
+}
