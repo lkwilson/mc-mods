@@ -23,6 +23,7 @@ import net.minecraft.world.phys.AABB
 /**
  * - `/nextbook`: the next max level book that nobody nearby sells, or not as cheaply
  * - `/nextbook all`: every max level book that nobody nearby sells, and when the last one comes
+ * - `/nextbook all better`: the same, with the ones that nobody nearby sells as cheaply
  * - `/nextbook <enchantment> better`: the same, for one enchantment
  * - `/nextbook <enchantment>`: the next such book, at any level and cost
  * - `/nextbook skip ...`: uses up the rerolls before that book, so that the next librarian sells it.
@@ -44,14 +45,27 @@ object NextBookCommand {
   fun create(): LiteralArgumentBuilder<CommandSourceStack> =
           Commands.literal("nextbook")
                   .requires(PermissionPredicates.require(PERMISSION, PermissionLevel.GAMEMASTERS))
-                  .then(Commands.literal("all").executes { findAll(it.source) })
+                  .then(
+                          Commands.literal("all")
+                                  .executes { findAll(it.source, better = false) }
+                                  .then(
+                                          Commands.literal("better").executes {
+                                            findAll(it.source, better = true)
+                                          }
+                                  )
+                  )
                   .searches(skip = false)
                   .then(
                           Commands.literal("skip")
                                   .then(
-                                          Commands.literal("all").executes {
-                                            findMissing(it.source, skip = true)
-                                          }
+                                          Commands.literal("all")
+                                                  .executes { findMissing(it.source, skip = true) }
+                                                  .then(
+                                                          // The first of all the better ones
+                                                          Commands.literal("better").executes {
+                                                            findBetter(it.source, null, skip = true)
+                                                          }
+                                                  )
                                   )
                                   .searches(skip = true)
                   )
@@ -107,13 +121,15 @@ object NextBookCommand {
               val current = owned[book.enchantment]
               wanted && book.isMaxLevel && (current == null || book.cost < current.book.cost)
             },
-            { book ->
-              val current = owned[book.enchantment]
-              Component.literal(
-                      if (current == null) " (nobody nearby sells it)"
-                      else " (replaces the one @ ${current.book.cost} at ${current.pos.toShortString()})"
-              )
-            }
+            { comparison(it, owned) }
+    )
+  }
+
+  private fun comparison(book: Book, owned: Map<Holder<Enchantment>, OwnedBook>): Component {
+    val current = owned[book.enchantment]
+    return Component.literal(
+            if (current == null) " (nobody nearby sells it)"
+            else " (replaces the one @ ${current.book.cost} at ${current.pos.toShortString()})"
     )
   }
 
@@ -129,16 +145,17 @@ object NextBookCommand {
                       !it.enchantment.`is`(EnchantmentTags.CURSE) &&
                       it.enchantment !in owned
             },
-            { Component.literal(" (nobody nearby sells it)") }
+            { comparison(it, owned) }
     )
   }
 
   /**
    * Lists the first max level book of every enchantment that nobody nearby sells at that level,
-   * except curses. The command's result is the number of rerolls until the last one, or 0 if
+   * except curses. With [better], also the first cheaper one of those that are sold nearby, and what
+   * each one replaces. The command's result is the number of rerolls until the last one, or 0 if
    * nothing is missing or some never come.
    */
-  private fun findAll(source: CommandSourceStack): Int {
+  private fun findAll(source: CommandSourceStack, better: Boolean): Int {
     val owned = Books.nearby(source.level, source.position, OWNED_RANGE)
     val missing =
             source.level
@@ -146,7 +163,7 @@ object NextBookCommand {
                     .lookupOrThrow(Registries.ENCHANTMENT)
                     .listElements()
                     .filter { it.`is`(EnchantmentTags.TRADEABLE) && !it.`is`(EnchantmentTags.CURSE) }
-                    .filter { it !in owned }
+                    .filter { better || it !in owned }
                     .toList()
                     .toMutableSet<Holder<Enchantment>>()
     if (missing.isEmpty()) {
@@ -161,20 +178,33 @@ object NextBookCommand {
     val found = mutableListOf<Pair<Int, Book>>()
     for ((index, offers) in librarians.take(MAX_REROLLS_ALL).withIndex()) {
       for (book in Books.of(offers)) {
-        if (book.isMaxLevel && missing.remove(book.enchantment)) found += index + 1 to book
+        val current = owned[book.enchantment]
+        if (book.isMaxLevel &&
+                        (current == null || book.cost < current.book.cost) &&
+                        missing.remove(book.enchantment)
+        ) {
+          found += index + 1 to book
+        }
       }
       if (missing.isEmpty()) break
     }
 
     val last = found.lastOrNull()?.first ?: 0
     if (found.isNotEmpty()) {
-      val message = Component.literal("${found.size} missing max level books in $last rerolls:")
-      for ((rerolls, book) in found) message.append("\n$rerolls: ").append(book.describe())
+      val kind = if (better) "better" else "missing"
+      val message = Component.literal("${found.size} $kind max level books in $last rerolls:")
+      for ((rerolls, book) in found) {
+        message.append("\n$rerolls: ").append(book.describe())
+        if (better) message.append(comparison(book, owned))
+      }
       source.sendSuccess({ message }, false)
     }
     if (missing.isEmpty()) return last
 
-    val message = Component.literal("Not in the next $MAX_REROLLS_ALL rerolls: ")
+    val message = Component.literal(
+                    (if (better) "None better" else "Not") +
+                            " in the next $MAX_REROLLS_ALL rerolls: "
+            )
     missing.forEachIndexed { index, enchantment ->
       if (index > 0) message.append(", ")
       message.append(enchantment.value().description())
