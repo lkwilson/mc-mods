@@ -16,16 +16,21 @@ import net.minecraft.tags.EnchantmentTags
 import net.minecraft.world.entity.npc.villager.Villager
 import net.minecraft.world.entity.npc.villager.VillagerType
 import net.minecraft.world.item.enchantment.Enchantment
+import net.minecraft.world.item.trading.MerchantOffers
 import net.minecraft.world.phys.AABB
 
 /**
  * - `/nextbook`: the next max level book that nobody nearby sells, or not as cheaply
+ * - `/nextbook all`: every max level book that nobody nearby sells, and when the last one comes
  * - `/nextbook <enchantment> better`: the same, for one enchantment
  * - `/nextbook <enchantment>`: the next such book, at any level and cost
  */
 object NextBookCommand {
   /** Far more than it takes to see every book, so one not found by then probably isn't sold. */
   const val MAX_REROLLS = 1000
+
+  /** The same for seeing all of them at max level, where the last one can take over 1000. */
+  const val MAX_REROLLS_ALL = 10_000
 
   /** How far to look for villagers that already sell a book, enough for a trading hall. */
   const val OWNED_RANGE = 64.0
@@ -37,6 +42,7 @@ object NextBookCommand {
           Commands.literal("nextbook")
                   .requires(PermissionPredicates.require(PERMISSION, PermissionLevel.GAMEMASTERS))
                   .executes { findBetter(it.source, null) }
+                  .then(Commands.literal("all").executes { findAll(it.source) })
                   .then(
                           Commands.argument(
                                           "enchantment",
@@ -94,6 +100,56 @@ object NextBookCommand {
   }
 
   /**
+   * Lists the first max level book of every enchantment that nobody nearby sells at that level,
+   * except curses. The command's result is the number of rerolls until the last one, or 0 if
+   * nothing is missing or some never come.
+   */
+  private fun findAll(source: CommandSourceStack): Int {
+    val owned = Books.nearby(source.level, source.position, OWNED_RANGE)
+    val missing =
+            source.level
+                    .registryAccess()
+                    .lookupOrThrow(Registries.ENCHANTMENT)
+                    .listElements()
+                    .filter { it.`is`(EnchantmentTags.TRADEABLE) && !it.`is`(EnchantmentTags.CURSE) }
+                    .filter { it !in owned }
+                    .toList()
+                    .toMutableSet<Holder<Enchantment>>()
+    if (missing.isEmpty()) {
+      source.sendSuccess(
+              { Component.literal("Villagers nearby sell every book at its max level") },
+              false
+      )
+      return 0
+    }
+    val librarians = librarians(source) ?: return 0
+
+    val found = mutableListOf<Pair<Int, Book>>()
+    for ((index, offers) in librarians.take(MAX_REROLLS_ALL).withIndex()) {
+      for (book in Books.of(offers)) {
+        if (book.isMaxLevel && missing.remove(book.enchantment)) found += index + 1 to book
+      }
+      if (missing.isEmpty()) break
+    }
+
+    val last = found.lastOrNull()?.first ?: 0
+    if (found.isNotEmpty()) {
+      val message = Component.literal("${found.size} missing max level books in $last rerolls:")
+      for ((rerolls, book) in found) message.append("\n$rerolls: ").append(book.describe())
+      source.sendSuccess({ message }, false)
+    }
+    if (missing.isEmpty()) return last
+
+    val message = Component.literal("Not in the next $MAX_REROLLS_ALL rerolls: ")
+    missing.forEachIndexed { index, enchantment ->
+      if (index > 0) message.append(", ")
+      message.append(enchantment.value().description())
+    }
+    source.sendFailure(message)
+    return 0
+  }
+
+  /**
    * Tells when the first [wanted] book comes, followed by its [note], or that there's [none]. The
    * command's result is the number of rerolls, or 0 if there's no such book.
    */
@@ -103,12 +159,7 @@ object NextBookCommand {
           wanted: (Book) -> Boolean,
           note: (Book) -> Component
   ): Int {
-    val librarians =
-            TradePredictor.librarians(source.level, source.position, villagerType(source))
-    if (librarians == null) {
-      source.sendFailure(Component.literal("A datapack makes librarian trades unpredictable"))
-      return 0
-    }
+    val librarians = librarians(source) ?: return 0
 
     librarians.take(MAX_REROLLS).forEachIndexed { index, offers ->
       val book = Books.of(offers).firstOrNull(wanted) ?: return@forEachIndexed
@@ -123,6 +174,16 @@ object NextBookCommand {
 
     source.sendFailure(none.append(" in the next $MAX_REROLLS rerolls"))
     return 0
+  }
+
+  /** The librarians to come, or null after telling that they can't be predicted. */
+  private fun librarians(source: CommandSourceStack): Sequence<MerchantOffers>? {
+    val librarians =
+            TradePredictor.librarians(source.level, source.position, villagerType(source))
+    if (librarians == null) {
+      source.sendFailure(Component.literal("A datapack makes librarian trades unpredictable"))
+    }
+    return librarians
   }
 
   /** The type of the villager being rerolled: the nearest one, or else one born here. */
