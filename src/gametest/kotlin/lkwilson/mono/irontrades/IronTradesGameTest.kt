@@ -19,6 +19,12 @@ import net.minecraft.world.phys.Vec3
 
 class IronTradesGameTest {
   @GameTest
+  fun isOffByDefault(helper: GameTestHelper) {
+    helper.assertFalse(IronTrades.enabled, "it's on")
+    stays(helper, Items.IRON_INGOT, 100, 4, on = false)
+  }
+
+  @GameTest
   fun opensTheNextVillager(helper: GameTestHelper) {
     val player = player(helper, Items.IRON_INGOT, 100)
     val first = villager(helper, 2, Items.IRON_INGOT)
@@ -40,7 +46,7 @@ class IronTradesGameTest {
       helper.assertValueEqual(player.inventory.countItem(Items.EMERALD), 12, "emeralds")
 
       // Sells out the second one too, with nobody left after it
-      click(player)
+      click(helper, player)
       helper.runAfterDelay(2) {
         helper.assertTrue(next.tradingPlayer === player, "left the last villager")
         helper.assertValueEqual(player.inventory.countItem(Items.EMERALD), 24, "all emeralds")
@@ -76,11 +82,11 @@ class IronTradesGameTest {
     }
   }
 
-  private fun stays(helper: GameTestHelper, item: Item, count: Int, nextX: Int) {
+  private fun stays(helper: GameTestHelper, item: Item, count: Int, nextX: Int, on: Boolean = true) {
     val player = player(helper, item, count)
     val first = villager(helper, 2, item)
     val next = villager(helper, nextX, item)
-    sellAll(helper, player, first)
+    sellAll(helper, player, first, on)
     helper.runAfterDelay(2) {
       helper.assertTrue(first.tradingPlayer === player, "left the first villager")
       helper.assertFalse(next.isTrading, "the next villager is trading")
@@ -111,18 +117,36 @@ class IronTradesGameTest {
     return villager
   }
 
-  private fun sellAll(helper: GameTestHelper, player: ServerPlayer, villager: Villager) {
+  private fun sellAll(
+          helper: GameTestHelper,
+          player: ServerPlayer,
+          villager: Villager,
+          on: Boolean = true
+  ) {
     villager.mobInteract(player, InteractionHand.MAIN_HAND)
     val menu = player.containerMenu as MerchantMenu
     menu.setSelectionHint(1)
     menu.tryMoveItems(1)
-    click(player)
+    click(helper, player, on)
     helper.assertTrue(villager.offers!!.last().isOutOfStock, "didn't sell out")
   }
 
-  /** Shift clicks the result. */
-  private fun click(player: ServerPlayer) =
-          player.containerMenu.clicked(2, 0, ContainerInput.QUICK_MOVE, player)
+  /** Shift clicks the result. It's only turned on during the click, as the tests share it. */
+  private fun click(helper: GameTestHelper, player: ServerPlayer, on: Boolean = true) {
+    if (on) turn(helper, true)
+    player.containerMenu.clicked(2, 0, ContainerInput.QUICK_MOVE, player)
+    if (on) turn(helper, false)
+  }
+
+  private fun turn(helper: GameTestHelper, on: Boolean) {
+    val server = helper.level.server
+    server.commands.performPrefixedCommand(
+            server.createCommandSourceStack()!!,
+            "irontrades ${if (on) "on" else "off"}"
+    )
+    helper.assertValueEqual(IronTrades.enabled, on, "enabled")
+    helper.assertValueEqual(IronTrades.load(), on, "enabled in the config file")
+  }
 
   private fun finish(helper: GameTestHelper, player: ServerPlayer) {
     player.doCloseContainer()

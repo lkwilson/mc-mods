@@ -1,6 +1,13 @@
 package lkwilson.mono.irontrades
 
+import java.util.Properties
+import kotlin.io.path.createParentDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.inputStream
+import kotlin.io.path.outputStream
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.npc.villager.Villager
@@ -10,15 +17,27 @@ import net.minecraft.world.item.trading.MerchantOffer
 
 /**
  * When a player sells a villager all the iron it buys, this opens the trades of the next villager in
- * reach that still buys iron.
+ * reach that still buys iron. It does nothing unless it's turned on with
+ * [IronTradesCommand].
  */
 object IronTrades {
+  // Not a gamerule, since Fabric syncs those and players can join without the mod
+  private val CONFIG = FabricLoader.getInstance().configDir.resolve("mono.properties")
+  private const val KEY = "irontrades"
+
+  var enabled = false
+    private set
+
   private class SoldOut(val villager: Villager, val offer: MerchantOffer)
 
   /** Who sold out a villager in this tick. */
   private val soldOut = mutableMapOf<ServerPlayer, SoldOut>()
 
   fun register() {
+    enabled = load()
+    CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+      dispatcher.register(IronTradesCommand.create())
+    }
     // The click that sold it out is still using the old screen, so this waits for it to finish
     ServerTickEvents.END_SERVER_TICK.register {
       val players = soldOut.toMap()
@@ -27,9 +46,23 @@ object IronTrades {
     }
   }
 
+  /** Turns it on or off, also after a restart. */
+  fun enable(on: Boolean) {
+    val config = read()
+    config.setProperty(KEY, on.toString())
+    CONFIG.createParentDirectories().outputStream().use { config.store(it, null) }
+    enabled = on
+  }
+
+  /** Whether the config file has it on. */
+  fun load(): Boolean = read().getProperty(KEY).toBoolean()
+
+  private fun read() =
+          Properties().apply { if (CONFIG.exists()) CONFIG.inputStream().use { load(it) } }
+
   fun onTrade(villager: Villager, offer: MerchantOffer) {
     val player = villager.tradingPlayer as? ServerPlayer ?: return
-    if (buysIron(offer) && offer.isOutOfStock) soldOut[player] = SoldOut(villager, offer)
+    if (enabled && buysIron(offer) && offer.isOutOfStock) soldOut[player] = SoldOut(villager, offer)
   }
 
   private fun buysIron(offer: MerchantOffer) =

@@ -5,6 +5,16 @@ you sell a villager all the iron it buys, the screen changes to the nearest
 villager in reach that still buys iron, with the iron trade selected and your iron
 in place. Keep shift clicking the emeralds until you're out of iron.
 
+It's off by default. An operator can turn it on and off without a restart, and the
+server remembers it in `config/mono.properties`:
+
+```
+/irontrades on
+/irontrades off
+```
+
+`/irontrades` tells whether it's on.
+
 It works with every villager that buys iron: armorers, toolsmiths and
 weaponsmiths. They're normal trades, so prices, stock and experience don't change.
 
