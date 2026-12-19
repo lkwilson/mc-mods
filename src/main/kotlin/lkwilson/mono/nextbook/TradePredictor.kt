@@ -1,4 +1,4 @@
-package lkwilson.nextbook
+package lkwilson.mono.nextbook
 
 import net.minecraft.core.Holder
 import net.minecraft.core.registries.Registries

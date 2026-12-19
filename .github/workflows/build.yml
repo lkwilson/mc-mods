@@ -1,5 +1,5 @@
-# Builds and tests every mod. Pushes to main then replace the jars on the
-# "latest" release, so each mod's download URL stays the same.
+# Builds and tests the mod. Pushes to main then release it as v<mod_version> if
+# that version, from gradle.properties, isn't released yet.
 
 name: build
 on:
@@ -7,7 +7,7 @@ on:
   push:
     branches: [main]
 
-# One run at a time, so that an older commit can't replace a newer one's jars
+# One run at a time, so that two commits can't release the same version
 concurrency: build-${{ github.ref }}
 
 permissions:
@@ -28,13 +28,11 @@ jobs:
           distribution: 'microsoft'
       - name: build and test
         run: ./gradlew build
-      - name: collect jars
-        run: mkdir dist && cp mods/*/build/libs/*.jar dist/
-      - name: upload jars
+      - name: upload jar
         uses: actions/upload-artifact@v4
         with:
-          name: jars
-          path: dist/
+          name: jar
+          path: build/libs/mono.jar
           if-no-files-found: error
 
   release:
@@ -45,19 +43,21 @@ jobs:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - name: download jars
+      - name: checkout repository
+        uses: actions/checkout@v4
+      - name: download jar
         uses: actions/download-artifact@v4
         with:
-          name: jars
+          name: jar
           path: dist
-      - name: replace the jars on the latest release
+      - name: release the version if it's new
         run: |
-          if gh release view latest > /dev/null; then
-            gh release upload latest dist/*.jar --clobber
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true
+          version=$(sed -n 's/^mod_version=//p' gradle.properties)
+          tag="v${version:?no mod_version in gradle.properties}"
+          if gh release view "$tag" > /dev/null; then
+            echo "$tag is already released"
           else
-            gh release create latest dist/*.jar --target "$GITHUB_SHA" \
-              --title 'Latest builds' --notes 'Rebuilt on every push to main.'
+            gh release create "$tag" dist/mono.jar --target "$GITHUB_SHA" \
+              --title "$tag" --generate-notes
           fi

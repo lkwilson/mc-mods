@@ -1,42 +1,40 @@
 # mc-mods
 
-Experimental Minecraft mods for my own servers. They're Fabric mods for a single
-Minecraft version, 26.4, and only the server needs them.
+mono, an experimental Minecraft mod with lots of small, unrelated features for my
+own servers. It's a Fabric mod for a single Minecraft version, 26.4, and only the
+server needs it.
 
-- [nextbook](mods/nextbook): tells how many librarian rerolls away a book is
+- [nextbook](docs/nextbook.md): tells how many librarian rerolls away a book is
 
 # Install
 
-Every push to `main` replaces the jars on the `latest` release, so each mod's URL
-stays the same:
+The newest release is always at the same URL:
 
 ```
-https://github.com/lkwilson/mc-mods/releases/download/latest/<mod>.jar
+https://github.com/lkwilson/mc-mods/releases/latest/download/mono.jar
 ```
 
-They need Fabric API and Fabric Language Kotlin. The version a server logs at
-startup ends in the commit that its jar was built from.
+It needs Fabric API and Fabric Language Kotlin.
 
 # Development
 
 Needs a Java 25 JDK, such as from `nix develop`.
 
 ```
-# Build every mod and run the in-game tests
+# Build the mod and run the in-game tests
 ./gradlew build
 
-# Run a server with one mod
-./gradlew :nextbook:runServer
+# Run a server with the mod
+./gradlew runServer
 ```
 
-The jars end up in `mods/<mod>/build/libs/`.
+The jar ends up in `build/libs/`.
 
-The root `build.gradle` is the build for every mod. The Minecraft version and the
-other versions are in `gradle.properties`.
+To add a feature, give it a package in `src/main/kotlin/lkwilson/mono/` and
+register it in `Mono.kt`. Its in-game tests go in `src/gametest/`, listed in the
+`fabric.mod.json` there.
 
-To add a mod, create `mods/<mod>/src/main/resources/fabric.mod.json` and it's
-picked up by itself. These are optional:
+# Release
 
-- `src/gametest/`: in-game tests, with a `fabric.mod.json` whose id is `<mod>-test`
-- `src/main/resources/<mod>.accesswidener`: access to Minecraft's private code
-- `build.gradle`: anything else that only this mod needs
+Change `mod_version` in `gradle.properties`. Once that's on `main`, CI tags it as
+`v<mod_version>` and releases the jar.

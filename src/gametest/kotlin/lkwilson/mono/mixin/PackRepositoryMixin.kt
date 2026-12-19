@@ -1,4 +1,4 @@
-package lkwilson.nextbook.mixin
+package lkwilson.mono.mixin
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue
 import net.minecraft.server.packs.repository.PackRepository

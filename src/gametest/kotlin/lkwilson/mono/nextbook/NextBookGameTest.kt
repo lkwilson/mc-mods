@@ -1,4 +1,4 @@
-package lkwilson.nextbook
+package lkwilson.mono.nextbook
 
 import net.fabricmc.fabric.api.gametest.v1.GameTest
 import net.minecraft.commands.CommandSource
