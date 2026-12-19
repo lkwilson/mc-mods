@@ -45,6 +45,25 @@ count from now, so run it again after keeping one. It looks 10000 rerolls ahead 
 names the books that don't come by then. With `trade_rebalance` that's most of
 them, since each villager type only sells some.
 
+# Skipping to a book
+
+`skip` uses up the rerolls before a book, so that the next librarian to roll its
+first trades sells it:
+
+```
+/nextbook skip mending
+Skipped 13 rerolls, next is Mending 1/1 @ 12
+```
+
+- `/nextbook skip`: the next better book, as found by `/nextbook`
+- `/nextbook skip all`: the next book on the list of `/nextbook all`
+- `/nextbook skip mending`: the next Mending, at any level and cost
+- `/nextbook skip mending better`: as found by `/nextbook mending better`
+
+This can't be undone, and it's for the whole server: the skipped books are gone for
+every player. Any librarian can be the next to roll, so have yours ready. If the
+book is next already, it skips nothing.
+
 # What counts as nearby
 
 `/nextbook`, `better` and `all` compare with every villager within 64 blocks of
@@ -57,8 +76,8 @@ Only operators can use it, unless a permissions mod grants `nextbook:command`.
 
 # What counts as a reroll
 
-All librarians on the server share one sequence of first trades, and the command
-only looks ahead in it. So the count goes down whenever any librarian rolls its
+All librarians on the server share one sequence of first trades. Except for `skip`,
+the command only looks ahead in it. So the count goes down whenever any librarian rolls its
 first trades, including other players' librarians and ones that roll no book.
 
 A librarian rolls when something first asks for its trades, not when it takes the

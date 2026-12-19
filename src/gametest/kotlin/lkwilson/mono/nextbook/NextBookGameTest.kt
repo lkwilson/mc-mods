@@ -179,6 +179,61 @@ class NextBookGameTest {
   }
 
   @GameTest
+  fun skipsToBooks(helper: GameTestHelper) {
+    val plains = type(helper, VillagerType.PLAINS)
+    val messages = mutableListOf<String>()
+    fun check(search: String, skip: String) {
+      messages.clear()
+      val rerolls = run(helper, search, messages)
+      val found = messages.single()
+      helper.assertTrue(rerolls > 0, "$search found nothing: $found")
+      val expected = predict(helper, plains, rerolls + 20).drop(rerolls - 1)
+
+      messages.clear()
+      helper.assertValueEqual(run(helper, skip, messages), rerolls, "result of $skip")
+      println("nextbook-test skip: $skip: $messages")
+      val unit = if (rerolls == 2) "reroll" else "rerolls"
+      val book = found.replace(Regex(", in \\d+ rerolls?"), "")
+      helper.assertValueEqual(
+              messages.single(),
+              "Skipped ${rerolls - 1} $unit, next is $book",
+              "message of $skip"
+      )
+      helper.assertValueEqual(predict(helper, plains, 21), expected, "trades after $skip")
+
+      // It's next now, so there's nothing left to skip
+      helper.assertValueEqual(run(helper, skip, messages), 1, "result of a second $skip")
+      helper.assertValueEqual(predict(helper, plains, 21), expected, "trades after a second $skip")
+      val actual = describe(createLibrarian(helper, plains))
+      helper.assertValueEqual(actual, expected.first(), "librarian after $skip")
+    }
+    // With nobody selling books nearby, the next missing one is also the next better one
+    check("nextbook", "nextbook skip all")
+    check("nextbook", "nextbook skip")
+    check("nextbook smite", "nextbook skip smite")
+    check("nextbook smite better", "nextbook skip smite better")
+
+    // A dearer one nearby can be bettered, but isn't missing
+    val pos = helper.absoluteVec(Vec3.atCenterOf(SPAWN))
+    val book =
+            TradePredictor.librarians(helper.level, pos, plains)!!
+                    .flatMap { Books.of(it) }
+                    .first { it.isMaxLevel && !it.enchantment.`is`(EnchantmentTags.CURSE) }
+    val seller = sell(helper, book.copy(cost = book.cost + 1))
+    messages.clear()
+    val better = run(helper, "nextbook", messages)
+    val missing = run(helper, "nextbook skip all", messages)
+    helper.assertTrue(missing > better, "skip all didn't pass a book that's sold: $messages")
+    seller.discard()
+
+    // Never sold by villagers
+    val before = predict(helper, plains)
+    helper.assertValueEqual(run(helper, "nextbook skip swift_sneak", messages), 0, "no such book")
+    helper.assertValueEqual(predict(helper, plains), before, "trades after finding nothing")
+    helper.succeed()
+  }
+
+  @GameTest
   fun doesNotRollNearbyVillagers(helper: GameTestHelper) {
     val plains = type(helper, VillagerType.PLAINS)
     val villager = helper.spawn(EntityTypes.VILLAGER, SPAWN)
@@ -272,9 +327,13 @@ class NextBookGameTest {
                   .firstOrNull { it.key.`is`(Enchantments.SMITE) }
                   ?.intValue ?: 0
 
-  private fun predict(helper: GameTestHelper, type: Holder<VillagerType>): List<String> {
+  private fun predict(
+          helper: GameTestHelper,
+          type: Holder<VillagerType>,
+          count: Int = 20
+  ): List<String> {
     val pos = helper.absoluteVec(Vec3.atCenterOf(SPAWN))
-    return TradePredictor.librarians(helper.level, pos, type)!!.take(20).map(::describe).toList()
+    return TradePredictor.librarians(helper.level, pos, type)!!.take(count).map(::describe).toList()
   }
 
   /** Makes a librarian and opens its trades, like a player would. */

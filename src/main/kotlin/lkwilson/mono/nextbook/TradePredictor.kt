@@ -33,6 +33,23 @@ object TradePredictor {
           level: ServerLevel,
           pos: Vec3,
           type: Holder<VillagerType>
+  ): Sequence<MerchantOffers>? = roll(level, pos, type) { copySequence(level.server, it) }
+
+  /**
+   * Uses up the first-level trades of the next [count] librarians, as if they had rolled them. Takes
+   * the same arguments as [librarians], whose later trades then come first.
+   */
+  fun skip(level: ServerLevel, pos: Vec3, type: Holder<VillagerType>, count: Int) {
+    // Each one is only rolled once it's reached, so this rolls exactly that many
+    roll(level, pos, type, level.server::getRandomSequence)?.take(count)?.forEach { _ -> }
+  }
+
+  /** Rolls trades without end, drawing from what [randomOf] gives for the random sequence's id. */
+  private fun roll(
+          level: ServerLevel,
+          pos: Vec3,
+          type: Holder<VillagerType>,
+          randomOf: (Identifier) -> RandomSource
   ): Sequence<MerchantOffers>? {
     val registries = level.registryAccess()
     val librarian =
@@ -49,7 +66,7 @@ object TradePredictor {
     villager.setPos(pos)
     villager.villagerData = villager.villagerData.withType(type).withProfession(librarian)
 
-    // From here on this is AbstractVillager.addOffersFromTradeSet, but with the copied random
+    // From here on this is AbstractVillager.addOffersFromTradeSet, but with the given random
     val params =
             LootParams.Builder(level)
                     .withParameter(LootContextParams.ORIGIN, pos)
@@ -59,7 +76,7 @@ object TradePredictor {
                             MinecraftUnit.INSTANCE
                     )
                     .create(LootContextParamSets.VILLAGER_TRADE)
-    val random = copySequence(level.server, sequence)
+    val random = randomOf(sequence)
     return generateSequence {
       val context =
               LootContext.Builder(params)
